@@ -22,7 +22,7 @@ import { cargarAjustes, ajuste, guardarAjustes } from './ajustes.js';
 import { cargarTierlistsPublico, candidatos, tierlistDe, guardarTierlistPublico } from './mitierlist.js';
 import { aplicarImportaciones } from './importaciones.js';
 import { cargarGacha, catalogo, cartasDeColeccion, probabilidades, abrirSobre, abrirSobres, fundirPorTier, darAlta, darSobres, estadoUsuario, buscarUsuario, resumenGacha, fundirRepetidas,
-  vincularTwitch, desvincularTwitch, vincularKick, desvincularKick, sobresListos, reparto, estrenarTemporada, estadoTemporada,
+  vincularTwitch, desvincularTwitch, vincularKick, desvincularKick, sobresListos, reparto, estrenarTemporada, estadoTemporada, regalarEspeciales,
   PESOS, CARTAS_POR_SOBRE, SOBRES_INICIALES, REPETIDAS_POR_SOBRE, PROBABILIDAD_LEGACY, CARPETA_ARTE, reversosCartas,
   GARANTIA_A, GARANTIA_S, MAXIMO_TIRADAS, REPETIDAS_POR_MEJORA, TIER_SIGUIENTE, CARTAS_CONMEMORATIVA } from './gacha.js';
 import { crearCodigo, cerrarCodigo, mostrarCodigo, estadoCodigo, codigoEnPantalla, canjearCodigo as canjearCodigoDirecto } from './codigos.js';
@@ -1348,11 +1348,15 @@ await cargarFantasy();
 // hoja no responde), la web arranca igual y se vuelve a intentar en el siguiente arranque
 // Al estrenarla, las alineaciones (que también empiezan vacías) se abren: si estaban cerradas por una jornada o por un
 // draft de prueba, nadie podría alinear sus cartas nuevas
+// Las cartas especiales que se regalan a todos (data-proyecto/cartas-especiales.json): una vez, tras el estreno
+const regaloEspeciales = () => regalarEspeciales().then(r => { for (const x of r || []) console.log(`Carta ${x.carta} regalada a ${x.cuentas} cuentas`); },
+  e => console.error('Cartas especiales sin regalar:', e.message));
 await estrenarTemporada().then(async r => {
   if (!r) return;
   console.log(`Temporada ${estadoTemporada().numero} del gachapon estrenada: ${r.cuentas} cuentas empiezan de cero`);
   await cerrarAlineaciones(false).catch(e => console.error('Alineaciones sin abrir al estrenar la temporada:', e.message));
 }, e => console.error('Temporada del gachapon sin estrenar:', e.message));
+await regaloEspeciales();
 await cargarPartida();
 await cargarCanal().catch(e => console.error('Canal de Twitch:', e.message));
 await cargarCanalKick().catch(e => console.error('Canal de Kick:', e.message));

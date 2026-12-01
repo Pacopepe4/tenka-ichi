@@ -12,8 +12,12 @@ const ROTULO = "'Dela Gothic One', 'Zen Kaku Gothic New', sans-serif";
 const C = { sumi: '#07080C', alzado: '#12131A', linea: '#23242F', washi: '#E7DFD2', hai: '#8D8A99', shu: '#E0303A', tinta: '#1D1A17', oro: '#EBD28A', oroViejo: '#B39A5E', panel: '#0C0D13', gris: '#A7A3B3' };
 // El podio del fantasy: oro, plata y bronce, como en la web
 const METAL = { 1: C.oro, 2: '#B9C1C8', 3: '#B5814F' };
-const COLOR_TIER = { LEGACY: '#EBD28A', 'S+': '#9A6AD0', S: '#BE2A2F', A: '#D9A441', B: '#A9B3BC', C: '#7FA36B', D: '#8A8175' };
-const TIERS = ['LEGACY', 'S+', 'S', 'A', 'B', 'C', 'D'];
+const COLOR_TIER = { ESPECIAL: '#EBD28A', TEMPORADA: '#EBD28A', JEFE: '#E0303A', LEGACY: '#EBD28A', 'S+': '#9A6AD0', S: '#BE2A2F', A: '#D9A441', B: '#A9B3BC', C: '#7FA36B', D: '#8A8175' };
+const TIERS = ['ESPECIAL', 'TEMPORADA', 'JEFE', 'LEGACY', 'S+', 'S', 'A', 'B', 'C', 'D'];
+// Las de premio (jefes, conmemorativas y superespeciales): a carta completa y con su palabra en la placa, como las LEGACY
+const PREMIOS = new Set(['jefe', 'temporada', 'especial']);
+// Las placas con palabra en vez de letra de tier: [fondo, color de las letras]
+const PLACA_PALABRA = { LEGACY: ['#EBD28A', null], ESPECIAL: ['#EBD28A', null], TEMPORADA: ['#EBD28A', null], JEFE: ['#E0303A', '#F5EFE2'] };
 const ROLES = ['TOP', 'JUNGLA', 'MEDIO', 'ADC', 'SUPPORT'];
 const ROL = { TOP: 'Top', JUNGLA: 'Jungla', MEDIO: 'Medio', ADC: 'ADC', SUPPORT: 'Support' };
 const ANCHO = 1600, MARGEN = 64, ARRIBA = 236;
@@ -163,12 +167,12 @@ const aImagen = (c, tipo = 'image/jpeg') => new Promise(ok => c.toBlob(ok, tipo,
 // Lo que cambie en un sitio se cambia en el otro en el mismo cambio: tienen que verse igual
 export async function dibujarCarta(ctx, c, x, y, w, { cantidad = 1, nombreClan = id => id } = {}) {
   const h = Math.round(w * 1.4), u = w / 100;
-  const boost = c.tipo === 'boost', legado = c.tipo === 'legacy';
-  const quien = boost || legado ? (c.subtitulo || (legado ? 'Legacy' : 'Boost')) : `${ROL[c.rol] || c.rol} · ${nombreClan(c.clan)}`;
+  const boost = c.tipo === 'boost', legado = c.tipo === 'legacy', premio = PREMIOS.has(c.tipo);
+  const quien = boost || legado || premio ? (c.subtitulo || (legado ? 'Legacy' : 'Boost')) : `${ROL[c.rol] || c.rol} · ${nombreClan(c.clan)}`;
   // Las «full art» van a carta completa, como en la web. Las LEGACY van siempre a carta completa: con su dibujo
   // vertical o, mientras no lo tengan, con el que haya
   const [arte, emblema, vertical] = await Promise.all([imagen(c.arte || (c.clan ? logo(c.clan) : null)), imagen(emblemaDe(c)), imagen(c.fullart)]);
-  const completa = vertical || (legado ? arte : null);
+  const completa = vertical || (legado || premio ? arte : null);
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, u);
@@ -254,21 +258,22 @@ function dibujarCompleta(ctx, c, { x, y, w, h, completa, emblema, quien, cantida
 
   // Arriba: el sello de la tier, algo girado (en las LEGACY, una placa de oro con la palabra), y el emblema
   ctx.save();
-  if (c.tier === 'LEGACY') {
+  if (PLACA_PALABRA[c.tier]) {
     // Las letras van espaciadas, así que se pintan una a una
+    const [fondo, tinta] = PLACA_PALABRA[c.tier];
     ctx.font = `400 ${4.4 * u}px ${ROTULO}`;
-    const letras = [...'LEGACY'], espacio = 0.6 * u;
+    const letras = [...c.tier], espacio = 0.6 * u;
     const largo = letras.reduce((s, l) => s + ctx.measureText(l).width + espacio, 0), ancho = largo + 7 * u, altoPlaca = 9 * u;
     ctx.translate(x + 6 * u + ancho / 2, y + 6 * u + altoPlaca / 2);
     ctx.rotate(-3 * Math.PI / 180);
     sombra(2.4, 0.5);
-    ctx.fillStyle = COLOR_TIER.LEGACY;
+    ctx.fillStyle = fondo;
     ctx.beginPath();
     ctx.roundRect(-ancho / 2, -altoPlaca / 2, ancho, altoPlaca, 0.9 * u);
     ctx.fill();
     sinSombra();
     let px = -largo / 2 + espacio / 2;
-    for (const l of letras) { texto(ctx, l, px, 0.3 * u, { fuente: ctx.font, color: C.sumi, base: 'middle' }); px += ctx.measureText(l).width + espacio; }
+    for (const l of letras) { texto(ctx, l, px, 0.3 * u, { fuente: ctx.font, color: tinta || C.sumi, base: 'middle' }); px += ctx.measureText(l).width + espacio; }
   } else {
     // La tier en su placa inclinada, como en la carta con el dibujo arriba
     const color = c.tier === 'S' ? C.shu : c.tier === 'S+' ? C.oro : COLOR_TIER[c.tier] || C.hai;
@@ -300,17 +305,19 @@ const ordenCartas = (a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier)
 
 // ---------- colección ----------
 // cartas: las que tiene, cada una con su cantidad; total: cuántas cartas distintas hay en el gachapon
-export async function imagenColeccion({ nombre, cartas, total, nombreClan }) {
+// premios: las cartas de premio que tiene (jefes, conmemorativas, superespeciales). Salen las primeras, pero no cuentan
+// en «X de Y»: eso son las de la colección
+export async function imagenColeccion({ nombre, cartas, total, nombreClan, premios = [] }) {
   await fuentes();
-  const orden = [...cartas].sort(ordenCartas);
+  const deColeccion = [...cartas].sort(ordenCartas), orden = [...[...premios].sort(ordenCartas), ...deColeccion];
   const MAXIMO = 40, mostradas = orden.slice(0, MAXIMO), quedan = orden.length - mostradas.length;
   const columnas = mostradas.length <= 5 ? 5 : mostradas.length <= 12 ? 6 : mostradas.length <= 24 ? 8 : 10;
   const hueco = 20, w = Math.floor((ANCHO - 2 * MARGEN - (columnas - 1) * hueco) / columnas), h = Math.round(w * 1.4);
   const filas = Math.max(1, Math.ceil(mostradas.length / columnas));
   const alto = ARRIBA + filas * (h + hueco) - hueco + (quedan > 0 ? 70 : 0) + 110;
   const [c, ctx] = lienzo(alto);
-  const porTier = TIERS.map(t => [t, orden.filter(x => x.tier === t).length]).filter(([, n]) => n).map(([t, n]) => `${t} ×${n}`).join('  ·  ');
-  await cabecera(ctx, `Colección de ${nombre}`, `${orden.length} de ${total} cartas${porTier ? `  ·  ${porTier}` : ''}`);
+  const porTier = TIERS.map(t => [t, deColeccion.filter(x => x.tier === t).length]).filter(([, n]) => n).map(([t, n]) => `${t} ×${n}`).join('  ·  ');
+  await cabecera(ctx, `Colección de ${nombre}`, `${deColeccion.length} de ${total} cartas${porTier ? `  ·  ${porTier}` : ''}`);
   if (!mostradas.length) texto(ctx, 'Todavía no tiene cartas: ¡a abrir sobres!', ANCHO / 2, ARRIBA + h / 2, { fuente: `400 40px ${ROTULO}`, color: C.hai, alinear: 'center' });
   for (let i = 0; i < mostradas.length; i++) {
     await dibujarCarta(ctx, mostradas[i], MARGEN + (i % columnas) * (w + hueco), ARRIBA + Math.floor(i / columnas) * (h + hueco), w,
