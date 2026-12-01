@@ -70,7 +70,8 @@ const vinculos = new Map();
 let sinGuardar = [];
 
 function aplicar(e) {
-  if (e.tipo === 'temporada') return;   // la marca del estreno de la temporada (estrenarTemporada): no es de nadie
+  // La marca del estreno de la temporada (estrenarTemporada) y la de un regalo a todos (regalarEspeciales): no son de nadie
+  if (e.tipo === 'temporada' || e.tipo === 'regalo-especial') return;
   const id = vinculos.get(String(e.id)) || e.id;
   let u = usuarios.get(id);
   if (!u) { u = { id, nombre: e.usuario, sobres: 0, abiertos: 0, cartas: new Map(), codigos: new Set(), twitch: null, kick: null, sinA: 0, sinS: 0, familias: new Set() }; usuarios.set(id, u); }
@@ -86,7 +87,9 @@ function aplicar(e) {
   if (e.tipo === 'codigo') { u.codigos.add(e.detalle); usosCodigo.set(e.detalle, (usosCodigo.get(e.detalle) || 0) + 1); }
   // Cada sobre abierto suma uno a las rachas sin A y sin S; una carta del sobre de esa tier o mejor la corta
   if (e.tipo === 'apertura') { u.sobres -= 1; u.abiertos += 1; u.sinA += 1; u.sinS += 1; }
-  if (e.tipo === 'carta' || e.tipo === 'mejora' || e.tipo === 'premio-carta') u.cartas.set(e.detalle, (u.cartas.get(e.detalle) || 0) + 1);
+  // Las cartas de premio (jefes, conmemorativas, especiales) se tienen o no: nunca dos copias, aunque el premio se apunte
+  // dos veces (dos instancias de la web a la vez mientras Render despliega)
+  if (e.tipo === 'carta' || e.tipo === 'mejora' || (e.tipo === 'premio-carta' && !u.cartas.get(e.detalle))) u.cartas.set(e.detalle, (u.cartas.get(e.detalle) || 0) + 1);
   if (e.tipo === 'carta' && esAoMejor(e.rareza)) u.sinA = 0;
   if (e.tipo === 'carta' && esSoMejor(e.rareza)) u.sinS = 0;
   if (e.tipo === 'familia') u.familias.add(e.detalle);
@@ -238,16 +241,35 @@ async function cargarLegacy() {
 //   dibujo (public/cartas/fullart/JEFE-<CLAN>.webp) lleva el personaje de la familia de la portada (/personajes/).
 // - TEMPORADA-T<n>: la de la temporada n. Se da al estrenar la n+1 a quien acabó la n con CARTAS_CONMEMORATIVA cartas
 //   distintas, y se arrastra a las temporadas siguientes. Mientras no tenga dibujo, el sol de Gokudō en neón.
-export const TIER_JEFE = 'JEFE', TIER_TEMPORADA = 'TEMPORADA';
+// - ESPECIAL-<NOMBRE>: las superespeciales (data-proyecto/cartas-especiales.json), como la de LIVIR (01/12/2026), que
+//   es caster y no juega en ninguna familia. A carta completa y en oro, como las conmemorativas, y se arrastran igual a
+//   las temporadas siguientes. Con «regalo: true» se le da una a cada cuenta registrada, una sola vez (regalarEspeciales)
+export const TIER_JEFE = 'JEFE', TIER_TEMPORADA = 'TEMPORADA', TIER_ESPECIAL = 'ESPECIAL';
+const ARCHIVO_ESPECIALES = process.env.ARCHIVO_ESPECIALES
+  ? path.resolve(process.env.ARCHIVO_ESPECIALES) : path.join(RAIZ, 'data-proyecto', 'cartas-especiales.json');
+let especiales = [];
+async function cargarEspeciales() {
+  let lista = [];
+  try { lista = JSON.parse(await readFile(ARCHIVO_ESPECIALES, 'utf8')); }
+  catch (e) { if (e.code !== 'ENOENT') console.error('No se pudieron leer las cartas especiales:', e.message); }
+  // «desde» (fecha ISO): hasta esa hora la carta no existe para la web (ni catálogo ni regalo); la recarga de cada minuto
+  // la hace aparecer y regala las que toquen (01/12/2026: la de LIVIR sale a las 00:00 con el anuncio de Discord)
+  const yaSale = e => !e.desde || !(Date.parse(e.desde) > Date.now());
+  especiales = (Array.isArray(lista) ? lista : []).filter(e => /^ESPECIAL-[A-Z0-9-]+$/.test(String(e?.id || '')) && e.nombre && e.activa !== false && yaSale(e))
+    .map(e => ({ id: String(e.id), nombre: String(e.nombre), tier: TIER_ESPECIAL, subtitulo: e.subtitulo ? String(e.subtitulo) : 'Carta especial',
+      clan: null, rol: null, tipo: 'especial', regalo: e.regalo === true, bonus: null }));
+}
 const nombreFamilia = c => c.nombre.toUpperCase();
 function cartasDePremio() {
   const jefes = CLANES.filter(c => !c.invitado).map(c => ({ id: `JEFE-${c.id}`, nombre: nombreFamilia(c), tier: TIER_JEFE,
     subtitulo: `Oyabun de ${c.nombre}`, clan: c.id, rol: null, tipo: 'jefe', bonus: null }));
   const conmemorativas = Array.from({ length: Math.max(0, TEMPORADA - 1) }, (_, i) => ({ id: `TEMPORADA-T${i + 1}`, nombre: `TEMPORADA ${i + 1}`,
     tier: TIER_TEMPORADA, subtitulo: `${CARTAS_CONMEMORATIVA} cartas en la temporada ${i + 1}`, clan: null, rol: null, tipo: 'temporada', temporada: i + 1, bonus: null }));
-  return [...jefes, ...conmemorativas];
+  return [...jefes, ...conmemorativas, ...especiales.map(({ regalo, ...c }) => c)];
 }
-const ESTETICAS = new Set(['legacy', 'jefe', 'temporada']);
+const ESTETICAS = new Set(['legacy', 'jefe', 'temporada', 'especial']);
+// Las cartas de premio que se conservan al estrenar temporada: las conmemorativas y las especiales
+const seArrastra = id => id.startsWith('TEMPORADA-T') || id.startsWith('ESPECIAL-');
 export const esEstetica = c => ESTETICAS.has(c.tipo);
 // Las que cuentan para el álbum y la conmemorativa: jugadores, BOOST y LEGACY
 const deColeccion = c => c.tipo === 'jugador' || c.tipo === 'boost' || c.tipo === 'legacy';
@@ -315,7 +337,7 @@ async function indiceImagenes(carpeta, prefijo) {
 
 async function cargarCartas() {
   await Promise.all([cargarBoosts(), cargarCampeones()]);
-  await cargarLegacy();
+  await Promise.all([cargarLegacy(), cargarEspeciales()]);
   const carpeta = path.join(CARPETA_ARTE, 'marcos');
   const [a, full, jugador, boost] = await Promise.all([indiceImagenes(CARPETA_ARTE, '/cartas/'),
     indiceImagenes(path.join(CARPETA_ARTE, 'fullart'), '/cartas/fullart/'),
@@ -328,12 +350,14 @@ async function cargarCartas() {
   minis = await indiceImagenes(path.join(CARPETA_ARTE, 'mini'), '/cartas/mini/');
 }
 // Si se añaden dibujos o cartas BOOST con la web encendida, aparecen en un minuto
-setInterval(() => cargarCartas().catch(() => {}), 60000).unref();
+setInterval(() => cargarCartas().then(() => regalarEspeciales())
+  .then(r => { for (const x of r || []) console.log(`Carta ${x.carta} regalada a ${x.cuentas} cuentas`); })
+  .catch(e => console.error('Cartas sin recargar o especiales sin regalar:', e.message)), 60000).unref();
 
 // Clave de la tier para archivos y CSS: la S+ es SP
 export const claveTier = t => (t === 'S+' ? 'SP' : t);
 const splashDe = c => (c.campeon && splashes.has(`${c.campeon.id}.jpg`) ? `/ddragon/splash/${c.campeon.id}.jpg` : null);
-const arteProvisional = c => (c.tipo === 'jefe' ? `/personajes/${c.clan}.jpg` : c.tipo === 'temporada' ? '/marca/gokudo-neon.png' : null);
+const arteProvisional = c => (c.tipo === 'jefe' ? `/personajes/${c.clan}.jpg` : c.tipo === 'temporada' || c.tipo === 'especial' ? '/marca/gokudo-neon.png' : null);
 const arteDe = c => artes.get(c.id) || splashDe(c) || arteProvisional(c) || (c.clan ? `/clanes/${c.clan}.jpg` : '/marca/gokudo-cuadro.png');
 const marcoDe = c => marcos[c.tipo]?.get(claveTier(c.tier)) || null;
 // Los reversos (08/11/2026): un coche del color de la familia de la carta, uno por familia (id del clan), BOOST y
@@ -537,7 +561,7 @@ export const estrenarTemporada = () => enCola(async () => {
     const coleccion = new Set(cartasDeColeccion().map(c => c.id)), suya = `TEMPORADA-T${TEMPORADA - 1}`;
     const conmemorativas = u => {
       const tiene = [...u.cartas.keys()];
-      const ya = tiene.filter(id => id.startsWith('TEMPORADA-T'));
+      const ya = tiene.filter(seArrastra);
       const distintas = tiene.filter(id => coleccion.has(id)).length;
       return [...new Set([...ya, ...(distintas >= CARTAS_CONMEMORATIVA ? [suya] : [])])];
     };
@@ -550,7 +574,7 @@ export const estrenarTemporada = () => enCola(async () => {
         ...(c.twitch && !tiene(c.id)?.twitch ? [{ fecha, id: c.id, usuario: c.nombre, tipo: 'vinculo', detalle: detalleVinculo(c.twitch), cantidad: 0 }] : []),
         ...(c.kick && !tiene(c.id)?.kick ? [{ fecha, id: c.id, usuario: c.nombre, tipo: 'vinculo', detalle: detalleVinculo(c.kick, 'kk'), cantidad: 0 }] : []),
         ...c.conmemorativas.filter(id => !tiene(c.id)?.cartas.has(id))
-          .map(id => ({ fecha, id: c.id, usuario: c.nombre, tipo: 'premio-carta', detalle: id, cantidad: 1, rareza: TIER_TEMPORADA }))])];
+          .map(id => ({ fecha, id: c.id, usuario: c.nombre, tipo: 'premio-carta', detalle: id, cantidad: 1, rareza: id.startsWith('ESPECIAL-') ? TIER_ESPECIAL : TIER_TEMPORADA }))])];
     if (hojaActiva()) {
       // Todo en una sola escritura. Después manda lo que haya quedado en la hoja: puede haberse escrito aunque la
       // respuesta no llegara, y repetirlo daría los sobres dos veces
@@ -573,6 +597,32 @@ export const estrenarTemporada = () => enCola(async () => {
 });
 
 // Para la web y el panel: qué temporada es, cuándo se estrenó y con cuántas cuentas, y por qué no si no se ha podido
+// ---------- regalo de las cartas especiales ----------
+// Cada especial con «regalo: true» se le da una vez a cada cuenta registrada (con alta en esta temporada) y queda una
+// marca «regalo-especial» en el registro: así no se repite al reiniciar la web ni al volver a desplegar. Antes de
+// regalar se vuelve a leer el registro de la hoja, por si otra instancia de la web ya lo ha hecho (mientras Render
+// despliega hay dos vivas); y aunque las dos lo apuntaran, nadie tiene dos copias de una carta de premio (aplicar).
+// Quien se registre después no la recibe: es un regalo a los que ya estaban. Devuelve [{ carta, cuentas }] o null
+const yaRegalada = id => registro.some(e => e.tipo === 'regalo-especial' && e.detalle === id);
+export const regalarEspeciales = () => enCola(async () => {
+  if (!especiales.some(e => e.regalo && !yaRegalada(e.id))) return null;
+  if (hojaActiva()) {
+    if (sinGuardar.length) throw new Error('Hay movimientos del gachapon sin guardar en la hoja');
+    registro = await leerRegistro();
+    reconstruir();
+  }
+  const pendientes = especiales.filter(e => e.regalo && !yaRegalada(e.id));
+  if (!pendientes.length) return null;
+  const fecha = ahora(), cuentas = [...usuarios.values()].filter(u => u.alta);
+  const eventos = pendientes.flatMap(e => {
+    const suyas = cuentas.filter(u => !u.cartas.get(e.id));
+    return [{ fecha, id: 'gokudo', usuario: 'Gokudō', tipo: 'regalo-especial', detalle: e.id, cantidad: suyas.length },
+      ...suyas.map(u => ({ fecha, id: u.id, usuario: u.nombre, tipo: 'premio-carta', detalle: e.id, cantidad: 1, rareza: TIER_ESPECIAL }))];
+  });
+  await registrar(eventos);
+  return pendientes.map(e => ({ carta: e.id, cuentas: eventos.find(x => x.tipo === 'regalo-especial' && x.detalle === e.id).cantidad }));
+});
+
 export function estadoTemporada() {
   const marca = marcaDeEstreno();
   return { numero: TEMPORADA, estreno: marca && { fecha: marca.fecha, cuentas: marca.cantidad },

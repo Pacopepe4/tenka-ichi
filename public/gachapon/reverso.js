@@ -10,8 +10,10 @@ import { escapar } from '/carta.js';
 import { est, colorClan } from './estado.js';
 
 const BERMELLON = '#E0303A', ORO = '#EBD28A';
-export const claveReverso = c => (c.tipo === 'boost' ? 'BOOST' : c.tipo === 'temporada' ? 'TEMPORADA' : c.clan || 'BOOST');
-export const colorReverso = c => (c.tipo === 'temporada' ? ORO : c.clan ? colorClan(c.clan) : BERMELLON);
+// Las superespeciales llevan el de la conmemorativa, en oro
+const deOro = c => c.tipo === 'temporada' || c.tipo === 'especial';
+export const claveReverso = c => (c.tipo === 'boost' ? 'BOOST' : deOro(c) ? 'TEMPORADA' : c.clan || 'BOOST');
+export const colorReverso = c => (deOro(c) ? ORO : c.clan ? colorClan(c.clan) : BERMELLON);
 
 // El reverso de una carta: el dibujo de Flow de su color si ya está o, mientras tanto, la carta oscura con su neón
 export function reversoHTML(c) {

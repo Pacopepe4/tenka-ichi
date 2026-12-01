@@ -45,11 +45,12 @@ before(async () => {
   plantillas.KAIJU.jugadores = ['Gojirasu', 'Kage', 'Mizuchi', 'Hayate', 'Tsuru'];
   await writeFile(archivo('plantillas.json'), JSON.stringify(plantillas));
   await writeFile(archivo('tierlist.json'), JSON.stringify({ equipos: {}, jugadores: Object.fromEntries(ROLES.map((r, i) => [`KAIJU-${r}`, TIERS[i]])) }));
-  for (const [nombre, contenido] of [['boosts.json', '[]'], ['campeones.json', '{}'], ['legacy.json', '[]'],
+  // Sin cartas especiales: su regalo escribiría al arrancar (tiene su prueba en especiales.test.js)
+  for (const [nombre, contenido] of [['boosts.json', '[]'], ['campeones.json', '{}'], ['legacy.json', '[]'], ['especiales.json', '[]'],
     ['gacha.json', JSON.stringify(TEMPORADA_1)], ['alineaciones.json', JSON.stringify(ALINEACIONES_1)]]) await writeFile(archivo(nombre), contenido);
   for (const k of Object.keys(process.env)) if (/^(GOOGLE_|RENDER|GACHA_)/.test(k)) delete process.env[k];
   Object.assign(process.env, { GACHA_TEMPORADA: '2', CARPETA_DATOS: carpeta, ARCHIVO_PLANTILLAS: archivo('plantillas.json'), ARCHIVO_BOOSTS: archivo('boosts.json'),
-    ARCHIVO_CAMPEONES: archivo('campeones.json'), ARCHIVO_LEGACY: archivo('legacy.json'), CARPETA_CARTAS: archivo('cartas') });
+    ARCHIVO_CAMPEONES: archivo('campeones.json'), ARCHIVO_LEGACY: archivo('legacy.json'), ARCHIVO_ESPECIALES: archivo('especiales.json'), CARPETA_CARTAS: archivo('cartas') });
   const { cargarPlantillas } = await import('../server/plantillas.js');
   const { cargarTierlist } = await import('../server/tierlist.js');
   g = await import('../server/gacha.js');

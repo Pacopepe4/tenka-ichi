@@ -58,3 +58,41 @@ test('el hueco de misión (el 7) no se cuela entre los objetos y sale aparte; si
   assert.deepEqual(a5.mision, { objeto: 2055 });
   assert.equal(linea(p, 3, 'azul').mision, null);
 });
+
+test('22/11: la misión de rol completada se marca en todos los puestos, cada uno con su señal', () => {
+  const sinNada = paquete(jugadores({
+    A1: { summonerSpells: { summonerSpellOne: hechizo('S12_SummonerTeleportUpgrade'), summonerSpellTwo: hechizo('SummonerFlash') }, level: 18 },
+    A2: { summonerSpells: { summonerSpellOne: hechizo('SummonerSmite'), summonerSpellTwo: hechizo('SummonerFlash') } },
+    A3: { items: [{ itemID: 3020, count: 1, slot: 1 }] },
+  }));
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => linea(sinNada, i, 'azul').misionHecha), [false, false, false, false, false],
+    'el Teleportar desatado del minuto 10 no es la misión del top; el Castigo de siempre y las botas de nivel 2 tampoco');
+  const hechas = paquete(jugadores({
+    A1: { level: 19 },                                                                                                // top: pasa del 18
+    R1: { items: [{ itemID: 1001, count: 1, slot: 7 }] },                                                            // top sin Teleportar: su hueco
+    A2: { summonerSpells: { summonerSpellOne: hechizo('SummonerSmiteAvatarDefensive'), summonerSpellTwo: hechizo('SummonerFlash') } },
+    A3: { items: [{ itemID: 3171, count: 1, slot: 1 }] },                                                            // medio: botas de nivel 3
+    A4: { items: [{ itemID: 3006, count: 1, slot: 7 }] },                                                            // ADC: su hueco
+  }));
+  assert.equal(linea(hechas, 0, 'azul').misionHecha, true);
+  assert.equal(linea(hechas, 0, 'rojo').misionHecha, true);
+  assert.equal(linea(hechas, 1, 'azul').misionHecha, true, 'el Castigo mejorado');
+  assert.equal(linea(hechas, 2, 'azul').misionHecha, true);
+  assert.equal(linea(hechas, 3, 'azul').misionHecha, true);
+  assert.equal(linea(hechas, 4, 'azul').misionHecha, false);
+  assert.equal('castigoMejorado' in linea(hechas, 1, 'azul'), false, 'los datos de paso no salen al overlay');
+});
+
+test('EGM 22/11 (M7, M9): solo las botas de nivel 3 de verdad; la señal vale en cualquier fila; misionEn la primera vez', () => {
+  const guja = paquete(jugadores({ A3: { items: [{ itemID: 3179, count: 1, slot: 1 }] }, R3: { items: [{ itemID: 3177, count: 1, slot: 2 }] } }));
+  assert.equal(linea(guja, 2, 'azul').misionHecha, false, 'la Guja sombría (3179) no es de la misión');
+  assert.equal(linea(guja, 2, 'rojo').misionHecha, false, 'la Espada del guardián (3177) tampoco');
+  // Un medio que cae en la fila del top (sin nombres ni picks): sus botas cuentan igual
+  const cruzado = paquete(jugadores({ A1: { items: [{ itemID: 3176, count: 1, slot: 1 }] } }));
+  assert.equal(linea(cruzado, 0, 'azul').misionHecha, true);
+  assert.equal(linea(cruzado, 0, 'azul').misionEn, 600, 'el segundo en que se vio hecha');
+  // En el siguiente paquete sigue con el mismo misionEn
+  const despues = recibir({ juego: { gameTime: 650 }, jugadores: jugadores({ A1: { items: [{ itemID: 3176, count: 1, slot: 1 }] } }), eventos: [{ EventID: 0, EventName: 'GameStart', EventTime: 0 }] });
+  assert.equal(linea(despues, 0, 'azul').misionEn, 600);
+  assert.equal(linea(despues, 1, 'azul').misionEn, null, 'sin misión, sin segundo');
+});

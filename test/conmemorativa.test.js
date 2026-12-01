@@ -17,12 +17,12 @@ const mov = (id, usuario, tipo, detalle, cantidad, rareza = '') => ({ fecha: F, 
 const cartas = (id, usuario, ids) => ids.map(c => mov(id, usuario, 'carta', c, 1, 'C'));
 
 // La temporada 2: Fran acaba con las 30 (una repetida) y ya tenía la de la 1; Gus, con 29 y muchas repetidas; Hana solo
-// tiene la de la 1; Iker no tiene ninguna
+// tiene la de la 1; Iker solo tiene la superespecial de LIVIR, que también se arrastra
 const TEMPORADA_2 = [
   mov('d-fran', 'Fran', 'alta', '', 3), ...cartas('d-fran', 'Fran', [...TODAS, TODAS[0]]), mov('d-fran', 'Fran', 'premio-carta', 'TEMPORADA-T1', 1, 'TEMPORADA'),
   mov('d-gus', 'Gus', 'alta', '', 3), ...cartas('d-gus', 'Gus', [...TODAS.slice(1), ...TODAS.slice(1), ...TODAS.slice(1)]),
   mov('d-hana', 'Hana', 'alta', '', 3), mov('d-hana', 'Hana', 'premio-carta', 'TEMPORADA-T1', 1, 'TEMPORADA'),
-  mov('d-iker', 'Iker', 'alta', '', 3),
+  mov('d-iker', 'Iker', 'alta', '', 3), mov('d-iker', 'Iker', 'premio-carta', 'ESPECIAL-LIVIR', 1, 'ESPECIAL'),
 ];
 
 before(async () => {
@@ -56,7 +56,7 @@ test('al estrenar la 3: la de la 2 para quien acabó con 30 distintas, y cada un
   assert.deepEqual(suyas('d-fran'), ['TEMPORADA-T1', 'TEMPORADA-T2'], 'Fran: la de la 1 y la de la 2; ninguna carta más');
   assert.deepEqual(suyas('d-gus'), [], 'Gus se queda en 29 distintas, por muchas repetidas que tenga');
   assert.deepEqual(suyas('d-hana'), ['TEMPORADA-T1']);
-  assert.deepEqual(suyas('d-iker'), []);
+  assert.deepEqual(suyas('d-iker'), ['ESPECIAL-LIVIR'], 'la superespecial también pasa a la temporada nueva');
   assert.deepEqual(['d-fran', 'd-gus', 'd-hana', 'd-iker'].map(id => g.estadoUsuario(id).sobres), [3, 3, 3, 3], 'y todos con sus sobres de bienvenida');
 });
 

@@ -160,7 +160,9 @@ async function imagenDe(que) {
   if (que === 'coleccion') {
     // La colección son las de jugador, BOOST y LEGACY: los jefes y las conmemorativas son premios aparte
     const coleccion = info.catalogo.filter(c => ['jugador', 'boost', 'legacy'].includes(c.tipo));
-    return imagenColeccion({ nombre: info.usuario.nombre, total: coleccion.length, nombreClan,
+    // Las de premio que tiene (jefes, conmemorativas y superespeciales como la de LIVIR) salen delante, sin contar
+    const premios = info.catalogo.filter(c => ['jefe', 'temporada', 'especial'].includes(c.tipo) && mias.get(c.id));
+    return imagenColeccion({ nombre: info.usuario.nombre, total: coleccion.length, nombreClan, premios,
       cartas: coleccion.filter(c => mias.get(c.id)).map(c => ({ ...c, cantidad: mias.get(c.id) })) });
   }
   const yo = est.fantasia.yo, ali = yo?.alineacion || {};

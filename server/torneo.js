@@ -105,6 +105,7 @@ export function partidosTemporada({ calendario = null, cuadro = null, temporada 
     const cambio = horario[p.id];
     if (cambio?.fecha) p.fecha = cambio.fecha;
     if (cambio?.hora) p.hora = cambio.hora;
+    if (cambio?.aplazado) p.aplazado = true;   // no se juega en su día y aún no tiene otro (22/11/2026)
     p.nombre = `${nombreDe(p.azul)} 対 ${nombreDe(p.rojo)}`;
   }
   return lista.sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`) || a.id.localeCompare(b.id));
@@ -148,7 +149,7 @@ export function crearTorneo({
   stub = Boolean(process.env.RIOT_TORNEO_STUB),
   riot = null, pedirRiot = fetch,
   plataforma = process.env.RIOT_TORNEO_PLATAFORMA || 'EUW1',
-  urlAvisos = `${process.env.TORNEO_URL_PUBLICA || process.env.RENDER_EXTERNAL_URL || 'https://tenka-ichi.onrender.com'}/api/torneo/riot`,
+  urlAvisos = `${process.env.TORNEO_URL_PUBLICA || process.env.RENDER_EXTERNAL_URL || 'https://gokudo.es'}/api/torneo/riot`,
   nombreTorneo = 'Gokudō 2026',
   parametros = { teamSize: 5, pickType: 'TOURNAMENT_DRAFT', mapType: 'SUMMONERS_RIFT', spectatorType: 'LOBBYONLY', enoughPlayers: false },
   secreto = process.env.SESION_SECRETO || 'secreto-solo-para-pruebas-en-local',
@@ -176,6 +177,7 @@ export function crearTorneo({
     datos ||= {};
     datos.partidos ||= {};
     datos.horario ||= {};
+    datos.mesa ||= {};
     return datos;
   };
   const guardar = () => guardarAjuste(JSON.stringify(datos));
@@ -443,18 +445,44 @@ export function crearTorneo({
         return { ...p, azulNombre: clan(p.azul).nombre, rojoNombre: clan(p.rojo).nombre, tiene: Boolean(c?.codigo), modoCodigo: c?.modo || null,
           drafts: Object.fromEntries(['azul', 'rojo', 'espectador'].map(l => [l, Boolean(c?.drafts?.[l])])),
           entregado: c?.entregado || null, partidaRiot: c?.partidaRiot || null, ganador: c?.ganador || null,
-          registrado: Boolean(c?.registrado && c.registrado === c.partidaRiot), partidaFantasy: c?.partidaFantasy || null, cambiado: Boolean(d.horario[p.id]) };
+          registrado: Boolean(c?.registrado && c.registrado === c.partidaRiot), partidaFantasy: c?.partidaFantasy || null, cambiado: Boolean(d.horario[p.id]), aplazado: Boolean(p.aplazado), mesa: d.mesa[p.id] || null };
       }),
     };
   }
+  // Los partidos con el día o la hora cambiados en el panel, ya resueltos ({ J2-1: { fecha, hora } }), y los que no se
+  // juegan porque tienen resultado de mesa (con «mesa»: el motivo, y «ganador»): la web, la cuenta
+  // atrás, el !partido de Kick y los tickets los enseñan en vez de la hora de la temporada (el 22/11 se retrasó 30 min)
+  function cambios() {
+    const d = cargar();
+    return Object.fromEntries(lista().filter(p => d.horario[p.id] || d.mesa[p.id])
+      .map(p => [p.id, { fecha: p.fecha, hora: p.hora, ...(p.aplazado && { aplazado: true }), ...(d.mesa[p.id] && { mesa: d.mesa[p.id].motivo, ganador: d.mesa[p.id].ganador }) }]));
+  }
   const ver = id => { partido(id); const c = cargar().partidos[id]; return c ? { modo: c.modo || null, codigo: c.codigo || null, sala: c.sala || null, drafts: c.drafts || null } : null; };
 
-  async function cambiarHorario(id, { fecha = null, hora = null } = {}) {
+  // aplazado: el partido no se juega en su día y la fecha nueva está por anunciar (luego se le pone con fecha y hora)
+  async function cambiarHorario(id, { fecha = null, hora = null, aplazado = false } = {}) {
     partido(id);
     const d = cargar();
+    if (aplazado) { d.horario[id] = { aplazado: true }; await guardar(); return estado(); }
     if (fecha && !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new Error('El día va como 2026-11-16');
     if (hora && !/^\d{2}:\d{2}$/.test(hora)) throw new Error('La hora va como 19:00');
     if (!fecha && !hora) delete d.horario[id]; else d.horario[id] = { ...(fecha && { fecha }), ...(hora && { hora }) };
+    await guardar();
+    return estado();
+  }
+
+  // Resultado de mesa: el cruce no se juega y el staff se lo da a una de las dos familias (incomparecencia, normativa…).
+  // Cuenta en la clasificación (server/competicion.js) pero no es una partida. Sin ganador, se quita
+  const mesa = () => cargar().mesa;
+  async function resultadoMesa(id, { ganador = null, motivo = null } = {}) {
+    const p = partido(id);
+    const d = cargar();
+    if (!ganador) delete d.mesa[id];
+    else {
+      if (p.fase !== 'liga') throw new Error('Los resultados de mesa solo valen para la liguilla');
+      if (![p.azul, p.rojo].includes(ganador)) throw new Error(`${ganador} no juega el ${id} (${p.azul} contra ${p.rojo})`);
+      d.mesa[id] = { ganador, motivo: String(motivo || 'Resultado de mesa').slice(0, 200), fecha: p.fecha };
+    }
     await guardar();
     return estado();
   }
@@ -466,5 +494,5 @@ export function crearTorneo({
     return estado();
   }
 
-  return { modo, estado, ver, generar, guardarDrafts, pegarDrafts, pegarCodigos, entregar, resultado, aviso, cambiarHorario, olvidar, firma };
+  return { modo, estado, cambios, mesa, resultadoMesa, ver, generar, guardarDrafts, pegarDrafts, pegarCodigos, entregar, resultado, aviso, cambiarHorario, olvidar, firma };
 }
