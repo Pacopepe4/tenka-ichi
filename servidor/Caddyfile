@@ -4,6 +4,9 @@
 	email {$CORREO_CERTIFICADO}
 }
 
+# Otros sitios del server (indalsu.app: pila /opt/conocimiento), cada uno en su carpeta montada aparte
+import /etc/caddy/sitios/*.caddy
+
 {$DOMINIO} {
 	encode zstd gzip
 	reverse_proxy app:3000
