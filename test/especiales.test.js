@@ -83,3 +83,17 @@ test('no se funde, ni por tirada ni por tier', async () => {
   await assert.rejects(g.fundirRepetidas({ id: 'd-ana', nombre: 'Ana' }, { 'ESPECIAL-LIVIR': 5 }), /copias que te sobran/);
   await assert.rejects(g.fundirPorTier({ id: 'd-ana', nombre: 'Ana' }, { 'ESPECIAL-LIVIR': 3 }), /jugador o BOOST/);
 });
+
+test('con «desde» en el futuro no existe ni se regala; al llegar la hora sale y se regala', async () => {
+  const archivo = path.join(carpeta, 'especiales.json');
+  const base = JSON.parse(await readFile(archivo, 'utf8'));
+  const futura = { id: 'ESPECIAL-FUTURA', nombre: 'FUTURA', regalo: true, desde: new Date(Date.now() + 3600e3).toISOString() };
+  await writeFile(archivo, JSON.stringify([...base, futura]));
+  await g.cargarGacha();
+  assert.equal(g.catalogo().some(c => c.id === 'ESPECIAL-FUTURA'), false, 'antes de su hora no sale en el catálogo');
+  assert.equal(await g.regalarEspeciales(), null, 'ni se regala');
+  await writeFile(archivo, JSON.stringify([...base, { ...futura, desde: new Date(Date.now() - 1000).toISOString() }]));
+  await g.cargarGacha();
+  assert.equal(g.catalogo().some(c => c.id === 'ESPECIAL-FUTURA'), true);
+  assert.deepEqual(await g.regalarEspeciales(), [{ carta: 'ESPECIAL-FUTURA', cuentas: 2 }]);
+});

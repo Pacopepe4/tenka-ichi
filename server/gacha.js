@@ -252,7 +252,10 @@ async function cargarEspeciales() {
   let lista = [];
   try { lista = JSON.parse(await readFile(ARCHIVO_ESPECIALES, 'utf8')); }
   catch (e) { if (e.code !== 'ENOENT') console.error('No se pudieron leer las cartas especiales:', e.message); }
-  especiales = (Array.isArray(lista) ? lista : []).filter(e => /^ESPECIAL-[A-Z0-9-]+$/.test(String(e?.id || '')) && e.nombre && e.activa !== false)
+  // «desde» (fecha ISO): hasta esa hora la carta no existe para la web (ni catálogo ni regalo); la recarga de cada minuto
+  // la hace aparecer y regala las que toquen (01/12/2026: la de LIVIR sale a las 00:00 con el anuncio de Discord)
+  const yaSale = e => !e.desde || !(Date.parse(e.desde) > Date.now());
+  especiales = (Array.isArray(lista) ? lista : []).filter(e => /^ESPECIAL-[A-Z0-9-]+$/.test(String(e?.id || '')) && e.nombre && e.activa !== false && yaSale(e))
     .map(e => ({ id: String(e.id), nombre: String(e.nombre), tier: TIER_ESPECIAL, subtitulo: e.subtitulo ? String(e.subtitulo) : 'Carta especial',
       clan: null, rol: null, tipo: 'especial', regalo: e.regalo === true, bonus: null }));
 }
@@ -347,7 +350,9 @@ async function cargarCartas() {
   minis = await indiceImagenes(path.join(CARPETA_ARTE, 'mini'), '/cartas/mini/');
 }
 // Si se añaden dibujos o cartas BOOST con la web encendida, aparecen en un minuto
-setInterval(() => cargarCartas().catch(() => {}), 60000).unref();
+setInterval(() => cargarCartas().then(() => regalarEspeciales())
+  .then(r => { for (const x of r || []) console.log(`Carta ${x.carta} regalada a ${x.cuentas} cuentas`); })
+  .catch(e => console.error('Cartas sin recargar o especiales sin regalar:', e.message)), 60000).unref();
 
 // Clave de la tier para archivos y CSS: la S+ es SP
 export const claveTier = t => (t === 'S+' ? 'SP' : t);
