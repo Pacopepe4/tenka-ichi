@@ -19,11 +19,11 @@ const BLOQUES = [
     id: c.id, nombre: nombreClan(c.id), kanji: c.kanji, color: colorClan(c.id), kamon: logo(c.id), jefe: `JEFE-${c.id}`,
     suya: carta => carta.clan === c.id && (carta.tipo === 'jugador' || carta.tipo === 'legacy') })),
   { id: 'BOOST', nombre: 'BOOST', kanji: '力', color: 'var(--shu)', kamon: EMBLEMA_BOOST, suya: carta => carta.tipo === 'boost' },
-  { id: 'PREMIOS', nombre: 'Premios', kanji: '賞', color: 'var(--oro)', kamon: '/marca/gokudo-neon.png', suya: carta => carta.tipo === 'temporada' },
+  { id: 'PREMIOS', nombre: 'Premios', kanji: '賞', color: 'var(--oro)', kamon: '/marca/gokudo-neon.png', suya: carta => carta.tipo === 'temporada' || carta.tipo === 'especial' },
 ];
 
 // Dentro de un bloque: los jugadores por rol (TOP → SUPPORT); las BOOST y las LEGACY, de la tier más alta a la más baja;
-// las conmemorativas, por temporada
+// las conmemorativas, por temporada (las superespeciales, delante)
 const ordenCartas = (a, b) => (ROLES.indexOf(a.rol) - ROLES.indexOf(b.rol)) || TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier)
   || (a.temporada || 0) - (b.temporada || 0) || a.nombre.localeCompare(b.nombre);
 
@@ -106,7 +106,8 @@ export function pintarAlbum(animar = !albumPintado) {
     const fichas = [];
 
     if (b.id === 'PREMIOS') {
-      // Las conmemorativas: solo las que tienes y, mientras no tengas la de esta temporada, su hueco con lo que llevas
+      // Las conmemorativas y las superespeciales: solo las que tienes y, mientras no tengas la de esta temporada, su
+      // hueco con lo que llevas
       cartas = cartas.filter(c => !conSesion || tiene(c.id));
       cartas.forEach(c => fichas.push(ficha(c, cantidad(c.id), i++)));
       const n = info.temporada?.numero, objetivo = info.cartasConmemorativa || 30;
